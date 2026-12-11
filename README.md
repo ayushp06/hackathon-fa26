@@ -1,139 +1,147 @@
-# Wavelength — STM32F411RE audio
+﻿# Wavelength
 
-The current saved release is [Wavelength-v3](releases/Wavelength-v3/README.md):
-the browser companion app, acknowledged STM32 DSP controls, two INMP441
-microphones, and USB serial audio through the computer's AUX output. The
-firmware, matching PC player, full source snapshot, active dial settings and
-checksums are preserved together. Intermittent I2S3 framing errors remain a
-known limitation; use Restart audio if capture stops.
+Wavelength is a personalized hearing-assistance proof of concept built during
+HackPSU Fall 2026. It combines STM32 audio processing, adaptive noise filtering,
+and an embedded learner that recalls a user's preferred noise-reduction strength
+from measured acoustic context. The aim is to reduce repeated manual adjustments
+as listening conditions change. The AI component is a small online regression
+model; it is not an LLM or a generative AI system.
 
-Earlier checkpoints are preserved as [Wavelength-v1](releases/Wavelength-v1/README.md)
-and [Wavelength-v2](releases/Wavelength-v2/README.md). Filter behavior, controls and
-limitations are documented in [NLMS noise reduction](audio_passthrough/NLMS.md).
+[HackPSU project](https://devpost.com/software/wavelength-t51lp6) |
+[Demonstration video](https://www.youtube.com/watch?v=UszAZC0a1w4) |
+[Technical evidence and proposed 2027 MVP](docs/nittany-ai-technical-report.md)
 
-The companion browser app can now send acknowledged controls to the STM32 for
-live volume, NLMS strength, speech-band gain, EQ and noise relearning. See
-[hardware app setup](audio_passthrough/APP_CONTROL.md). Run
-`.\scripts\start-hardware-app.ps1` and open http://localhost:8081.
+## Current prototype
 
-C11 firmware for the STM32F411RE (Cortex-M4F, 512 KiB flash, 128 KiB RAM).
-Uses ST's CMSIS device startup and Arm's CMSIS-Core and CMSIS-DSP. Dependencies
-are downloaded from pinned release tags on the first CMake configure.
+Two INMP441 digital microphones feed a NUCLEO-F411RE. Firmware processes 64-sample
+blocks at 16 kHz using a 128-tap NLMS adaptive filter. A continuous 0-100 strength
+control sets how much estimated correlated noise is subtracted. Volume, seven EQ
+controls, speech-band emphasis, loud-sound compression and a broadside spatial
+blend are also implemented. Spatial mode suspends NLMS cancellation and preference
+inference. See [DSP implementation and limitations](audio_passthrough/NLMS.md).
 
-For a board test requiring no dependency downloads, see
-[the standalone hello-world example](examples/hello_world/README.md). It blinks
-the Nucleo green LED and prints over the ST-LINK serial port.
+The browser app uses React Native, Expo and TypeScript. Releasing a changed Noise
+Reduction dial sends one learning correction after the final ordinary setting is
+acknowledged. Telemetry updates the displayed target without generating training
+events. Settings > Reset Learning clears RAM preferences and re-enables autonomy.
+[App learning workflow](hearing-app/LEARNING.md)
 
-For the HAL microphone-to-headphone application, open
-[audio_passthrough](audio_passthrough/README.md), a self-contained STM32CubeIDE
-project using INMP441 on PB14 and PCM5102A on PB15 with shared I2S clocks.
+The working output path is **STM32 > USB serial > Windows playback bridge > PC
+audio output**. The PC also hosts the local control server. Standalone headphone
+output, wireless control and persistent preferences are future work. This is an
+engineering prototype, with no demonstrated clinical efficacy.
 
-For microphone playback through the **computer's speakers**, bypassing the DAC
-and amplifier, see [PC audio streaming](audio_passthrough/PC_AUDIO.md).
-
-## Build
-
-Install CMake 3.25+, Ninja, and Arm GNU Toolchain (`arm-none-eabi-gcc`, including
-newlib). Put their `bin` directories on PATH. The GCC toolchain bundled with
-STM32CubeIDE also works when its `tools/bin` directory is on PATH.
-
-```powershell
-cmake --preset debug
-cmake --build --preset debug
-# Optimized firmware:
-cmake --preset release
-cmake --build --preset release
+```mermaid
+flowchart LR
+  MIC[Two digital microphones] --> DSP[STM32 capture and NLMS DSP]
+  DSP --> PCM[Processed PCM over USB serial]
+  PCM --> WIN[Windows C# serial and playback bridge]
+  WIN --> OUT[PC audio output]
+  DSP --> RMS[Input RMS aggregated over 100 ms]
+  RMS --> ML[Foreground preference learner]
+  ML -->|strength at block boundary| DSP
+  APP[Browser companion app] --> API[Local Node HTTP queue]
+  API --> WIN
+  WIN -->|framed controls and explicit corrections| ML
+  WIN -->|framed ordinary controls| DSP
+  WIN -->|status JSON via HTTP| APP
 ```
 
-Outputs: `build/debug/firmware.elf`, `.hex`, `.bin`, and `.map` (or
-`build/release/`). Debug builds prioritize debugging; use Release for DSP timing.
-The compiler and linker both select Cortex-M4, FPv4-SP-D16, and hard-float ABI.
-Unused functions and data are discarded at link time.
+## Learning and evidence
 
-If you use Make instead of Ninja:
+The C11 learner uses bounded-memory kernel-regression-style estimation: up to 16
+corrected contexts, distance-weighted targets, per-output feedback masks and a
+baseline fallback. Deployed features are normalized primary/reference RMS and one
+constant reserved input. Only noise-reduction strength is connected to adaptive
+output; the second abstract output is pinned. User corrections train the model;
+autonomous inference never trains on its own predictions. Host model state is
+432 bytes; this is not a measured STM32 footprint.
+[Exact algorithm](docs/nittany-ai-technical-report.md#3-exact-learning-algorithm)
 
-```powershell
-cmake -S . -B build/make -G "MinGW Makefiles" "-DCMAKE_TOOLCHAIN_FILE=cmake/arm-none-eabi.cmake" "-DCMAKE_BUILD_TYPE=Debug"
-cmake --build build/make
-```
-
-Offline configuration supports these CMake variables pointing to extracted
-release directories (repository roots):
-
-- `FETCHCONTENT_SOURCE_DIR_CMSIS_CORE`: CMSIS_5 5.9.0
-- `FETCHCONTENT_SOURCE_DIR_STM32_DEVICE`: cmsis-device-f4 v2.6.10
-- `FETCHCONTENT_SOURCE_DIR_CMSIS_DSP`: CMSIS-DSP v1.16.2
-
-For example, append `"-DFETCHCONTENT_SOURCE_DIR_CMSIS_DSP=C:/deps/CMSIS-DSP"`
-to the configure command. All three dependencies must be available offline.
-
-## Firmware and DSP
-
-`src/main.c` runs once, then sleeps. It uses the internal 16 MHz HSI reset
-clock, so it requires no external crystal or board-specific pin configuration.
-The FPU is enabled by ST's `SystemInit`. ADC, DMA, UART, and GPIO are not
-configured; add your acquisition and output code when your wiring is known.
-
-`src/dsp_demo.c` generates 256 synthetic samples at an assumed 8 kHz sample
-rate, applies an eight-tap moving-average FIR, computes RMS, and runs a real FFT.
-The sample rate describes the synthetic data; it does not configure a timer.
-Inspect `g_dsp_results` in a debugger after `dsp_demo_run()`:
-
-- `status`: 0 (`ARM_MATH_SUCCESS`).
-- `input_rms`: approximately 0.7071.
-- `peak_bin`: 32; `peak_frequency_hz`: 1000.
-- `filtered_rms`: much smaller; the example filter has a null at 1 kHz.
-
-The whole CMSIS-DSP library is available via `#include "arm_math.h"` and the
-`CMSISDSP` CMake target, including:
-
-| Area | Examples |
+| Evidence | What it establishes |
 | --- | --- |
-| Transforms | Real/complex FFT, DCT |
-| Filtering | FIR, biquad IIR, convolution, correlation, adaptive filters |
-| Math | Basic vector, complex, fast trig, matrix, quaternion |
-| Analysis | Statistics, distance, interpolation, windows |
-| Control/classification | PID, transforms, Bayes, SVM |
+| Real learner/runtime/DSP host test | One correction at 80% and one at 30%; ten A/B round trips recall both integer targets, with two examples and no further corrections |
+| Synthetic held-out evaluation | Nearby MAE 0.0165 versus constant-baseline MAE 0.165; unfamiliar queries fall back to baseline; no real-user accuracy claim |
+| Saved hardware release and validation notes | Dual-mic audio, DSP controls and PC playback were built/flashed and tested; intermittent framing faults remain |
+| ML-enabled target and physical recall | Source integration exists; successful ARM build and the full physical A-B-A-B learning sequence are not established by available records |
 
-Use `float32_t`, `q31_t`, or `q15_t` as appropriate. Float16 kernels are disabled
-for this target. State buffers must persist between blocks for streaming filters.
+[Methodology, results and source references](docs/nittany-ai-technical-report.md)
+distinguish these evidence levels. Saved [Wavelength-v3](releases/Wavelength-v3/README.md)
+predates preference-learning integration and **does not include adaptive ML**.
+Earlier [v1](releases/Wavelength-v1/README.md) and [v2](releases/Wavelength-v2/README.md)
+artifacts are retained unchanged.
 
-## Flash and debug
+## Reproduce and run
 
-With an ST-LINK connected over SWD, open STM32CubeProgrammer, select ST-LINK,
-connect, and program the `.elf` or `.hex`. For `.bin`, use address `0x08000000`.
-Reset to run. You can also use OpenOCD if installed:
+For host ML/DSP tests, use a C11 compiler, Make and libm (Linux/WSL):
 
-```powershell
-openocd -f interface/stlink.cfg -f target/stm32f4x.cfg -c "program build/debug/firmware.elf verify reset exit"
+```sh
+make -C adaptive-ml test evaluate test-dsp benchmark
 ```
 
-## Git repository
+For app checks, use Node.js 24.3+ (audit environment: 24.14.1) and npm:
 
-The intended shared repository is
-[ayushp06/hackathon-fa26](https://github.com/ayushp06/hackathon-fa26).
-This workspace has been initialized as a Git repository. The agent environment
-denied `.git/config` changes and blocked network access to GitHub, so the remote
-could not be configured or its existing history inspected here.
-
-Run locally to set `origin` and fetch the repository:
-
-```powershell
-.\scripts\connect-repo.ps1
-git branch -r
+```sh
+cd hearing-app
+npm ci
+npm test
+npm run typecheck
+npm run lint
+cd ..
+node --experimental-strip-types --test tests/*.test.mjs adaptive-ml/tests/*.test.mjs
 ```
 
-The script sets `origin` as the default push destination. Inspect and integrate
-any existing remote history before making the first commit; this local repository
-currently has no commits. Do not force-push over the hackathon team's history.
-The script does not commit, merge, or push files.
+HTTP tests emulate firmware acknowledgments; they do not connect to the board.
+See [the technical report](docs/nittany-ai-technical-report.md#13-reproduction-instructions)
+for host-platform caveats and dated results.
 
-## Upstream references
+On the Windows bridge computer, after installing app dependencies and coordinating
+with the hardware owner, use `scripts/start-hardware-app.ps1` and open
+`http://localhost:8081`. This helper restarts playback; do not run it over another
+active validation session. [Hardware app setup](audio_passthrough/APP_CONTROL.md)
+and [PC playback details](audio_passthrough/PC_AUDIO.md) cover port/output selection.
 
-- [ST STM32F411RE product documentation](https://www.st.com/en/microcontrollers-microprocessors/stm32f411re.html)
-- [CMSIS-DSP documentation](https://arm-software.github.io/CMSIS-DSP/)
-- [CMSIS-DSP source and license](https://github.com/ARM-software/CMSIS-DSP/tree/v1.16.2)
-- [CMSIS-Core source and license](https://github.com/ARM-software/CMSIS_5/tree/5.9.0)
-- [ST device source and license](https://github.com/STMicroelectronics/cmsis-device-f4/tree/v2.6.10)
+ML is experimental and **`AUDIO_ADAPTIVE_ML` defaults OFF**. Building the current
+firmware requires Arm GNU Toolchain with newlib, CMake and Ninja:
 
-Upstream license files are retained in the fetched dependency directories.
+```powershell
+$toolchain = (Resolve-Path cmake/arm-none-eabi.cmake).Path
+cmake -S audio_passthrough -B build/audio-adaptive -G Ninja "-DCMAKE_TOOLCHAIN_FILE=$toolchain" -DCMAKE_BUILD_TYPE=Release -DAUDIO_PC_STREAM=ON -DAUDIO_NLMS=ON -DAUDIO_DUAL_DATA=ON -DAUDIO_APP_CONTROL=ON -DAUDIO_ADAPTIVE_ML=ON
+cmake --build build/audio-adaptive
+```
+
+Use a separate build directory and retain a known-good image. These commands do
+not flash hardware. [Embedded integration guide](adaptive-ml/docs/embedded-integration.md)
+documents the experiment and remaining target checks. The root CMake project is an
+earlier synthetic DSP scaffold; its useful setup instructions are preserved in
+[scaffold-build.md](docs/scaffold-build.md).
+
+## Repository guide and limitations
+
+| Path | Purpose |
+| --- | --- |
+| `audio_passthrough/` | Current HAL firmware, bundled CMSIS/HAL code, DSP and validation notes |
+| `adaptive-ml/` | Portable learner, embedded runtime, simulation and host integration tests |
+| `hearing-app/` | Expo companion app and event/transport tests |
+| `scripts/`, `tests/` | Windows bridge, local server, helpers and audio/queue regressions |
+| `docs/`, `hardware/` | Technical report, wiring/BOM proposals and KiCad schematic exports |
+| `releases/` | Preserved firmware, player and source checkpoints |
+| `src/`, `include/`, `cmake/`, `linker/`, `examples/` | Earlier CMSIS scaffold, toolchain and bring-up example |
+
+RMS levels do not identify semantic environments; similarly measured scenes can
+blend or overwrite conflicting preferences. Exact-match precedence and noisy
+features can cause target changes; audio smoothing does not smooth the reported
+integer target. Preferences are RAM-only and reset on power loss. The prototype
+depends on Windows playback, and intermittent I2S3 framing faults may stop capture.
+End-to-end acoustic latency, real-room speech preservation, output levels and
+long-duration reliability have not been established. Richer features, persistence,
+stable local output and reproducible user evaluation are proposed MVP work for
+January-March 2027, not current capabilities.
+
+## Team
+
+Darsh Tejusinghani, Aditya Turaga, Ayush Pandejee and Ethan Myles Elemento --
+Penn State University Park, College of Engineering.
+
+Upstream licenses remain with their source dependencies. A project-wide software
+license has not been selected by the team.
