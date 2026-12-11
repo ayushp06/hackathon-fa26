@@ -71,6 +71,10 @@ predates preference-learning integration and **does not include adaptive ML**.
 Earlier [v1](releases/Wavelength-v1/README.md) and [v2](releases/Wavelength-v2/README.md)
 artifacts are retained unchanged.
 
+[Supplementary host CSVs and proposal figures](docs/evidence/nittany-ai-2026-12-11/README.md)
+include a recall trace and locality/conflict sweep, explicitly labeled as new
+December 2026 synthetic observations.
+
 ## Reproduce and run
 
 For host ML/DSP tests, use a C11 compiler, Make and libm (Linux/WSL):

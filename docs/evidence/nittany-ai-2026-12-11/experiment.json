@@ -1,0 +1,52 @@
+{
+  "kind": "Supplementary synthetic host experiment, December 2026; no physical measurements",
+  "production_source_commit": "700d6256d2e767c381941da10049dd96205f67f0",
+  "instrumentation_checkout": "bb7db8e9885930fcae2e22af3eb67be0d84b2306",
+  "platform": "Linux-6.6.114.1-microsoft-standard-WSL2-x86_64-with-glibc2.43",
+  "python": "3.14.4",
+  "compiler": "cc (Ubuntu 15.2.0-16ubuntu1) 15.2.0",
+  "flags": [
+    "-std=c11",
+    "-O2",
+    "-Wall",
+    "-Wextra",
+    "-Wpedantic",
+    "-Werror",
+    "-D__GNUC_PYTHON__",
+    "-DARM_MATH_AUTOVECTORIZE",
+    "-DAUDIO_NLMS",
+    "-DAUDIO_ADAPTIVE_ML",
+    "-DAUDIO_APP_CONTROL",
+    "-DCONTROL_HOST_TEST"
+  ],
+  "random_seed": 12345,
+  "amplitudes": [
+    0.15,
+    0.0015
+  ],
+  "simulated_blocks": 18000,
+  "simulated_seconds": 72,
+  "trace_rows": 722,
+  "sampled_tail_rows": 160,
+  "tail_block_assertions": 4000,
+  "tail_mae_percentage_points": 0.0,
+  "tail_max_error_percentage_points": 0,
+  "foreground_predictions_at_end": 630,
+  "final_corrections": 2,
+  "final_examples": 2,
+  "source_sha256": {
+    "scripts/evaluation/capture_two_contexts.c": "f25df6a065fa8b498470fc4062e96b6a0a4271a34c6d3d94772b5898920edd18",
+    "adaptive-ml/src/preference.c": "4cff9a3e01dd66c7c46dd3538a22692c53002401af7f507ba90da0af3f6a62ea",
+    "adaptive-ml/embedded/ml_features.c": "1447f5d99988e8de8d2d2b1924778d19493bc38772dd541deef3611a6a19dab9",
+    "adaptive-ml/embedded/ml_runtime.c": "2fa6ff0d1a4506942a576a30aec361ad404210ece3a12a47fec470a26f2ff556",
+    "audio_passthrough/Core/Src/adaptive_audio.c": "988bf6f117a1dd4ad2f2a49f47c72a8f6c5973fca8d7d45fd642fc2230e3077c",
+    "audio_passthrough/Core/Src/audio_controls.c": "ff952cbe50629aa801e55f7af5098afea70f6c5c323948dd3a9dc23593f886d8",
+    "audio_passthrough/Core/Src/noise_filter.c": "aca5daafb7e0055cd40fbb40c5eaeb5b7c76a2980acab12345a34eb383ab86dd",
+    "audio_passthrough/Drivers/CMSIS/DSP/Source/FilteringFunctions/arm_lms_norm_f32.c": "504714a76b0cf455a4f890155537c07e078b8de7cfc29e3568626d6a56af482e",
+    "audio_passthrough/Drivers/CMSIS/DSP/Source/FilteringFunctions/arm_lms_norm_init_f32.c": "fff2d572f7b60d24a9b81ef848a0cc74e5c667588a5b0bddda3f39f03f63fbbb",
+    "adaptive-ml/tests/test_two_environments.c": "1e28b0716009909d69a2770ecc551c9aaef59813ff5b01837b7fda578d754d95",
+    "adaptive-ml/include/preference.h": "44a66a96b81e19975a64716b825cb6b1ed3c35588e5850bbcb0b654864f8738f",
+    "adaptive-ml/embedded/ml_runtime.h": "19c5a0f6c1b73387cceceefb65d843754f3294ae8015e5823a19b603544a68dd",
+    "scripts/evaluation/reproduce.py": "b5aa543b987a4bc56c64fa60a602659657ca287bd1141351d3f07067aabdd94b"
+  }
+}

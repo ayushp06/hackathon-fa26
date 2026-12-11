@@ -46,12 +46,18 @@ controls were connected in the final PC-output prototype. PA4 is an early button
 assignment and later the I2S3 WS loopback: the two wiring plans cannot simply be
 combined. [SC1][D1][HW2]
 
-Main is700d625. Retained branches are `feat/adaptive-ml`4d9b659 and
+Main is `700d625`. Retained branches are `feat/adaptive-ml`4d9b659 and
 `feat/embedded-ml-integration`7bee41e. PR2 merged through07a90d2. One tag,
 `Wavelength-v3`, and three saved release directories exist; the GitHub releases API
 returned no published release objects. Every manifest-listed v1/v2/v3 file passed
 SHA256 comparison. None of their source.zip archives contains `adaptive_audio.c`
 or `ml_runtime.c`; v3 records source631a3a8, before the ML merge. [H2][G1]
+
+Direct inspection of the saved v3 ELF found776 symbols, including Noise_Process,
+Controls_Command and PC_Audio_Poll, but no Adaptive_, adaptive_runtime_ or pl_
+symbols. Its BIN is30328 bytes. This independently supports treating it as the
+non-ML checkpoint; it does not identify any later binary flashed on a teammate's
+computer. [H2]
 
 ## 3. Exact learning algorithm
 
@@ -104,6 +110,12 @@ but still contributes to the distance denominator. A shared change delta in both
 measured coordinates has distance sqrt(2/3)|delta|. Integer quantization, floor and
 saturation reduce distinctions. Exactly zero input is invalidated by the runtime.
 [F1][R1]
+
+For integer r=1 the amplitude is approximately−90.31 dBFS and z=.09691; therefore
+usable integer feature resolution near silence is coarser than the analytic
+−100 dBFS floor suggests. Window averaging also truncates to an integer before
+normalization. This should be tested explicitly when adding quieter-scene data.
+[F1][R1][R2]
 
 The DSP exports RMS after its DC blockers. Primary RMS uses the32-sample-delayed
 primary, reference RMS the current filtered reference. The adapter averages25
@@ -166,7 +178,7 @@ Sources: [R1:observe/predict/correct][R2:Command/Poll][B2].
 | Example |24 bytes |24 bytes | unavailable |
 | Model |432 bytes |420 bytes | unavailable |
 | Runtime including model |472 bytes |460 bytes | unavailable |
-| Complete adapter static declarations, including runtime/mailbox/stats |560 bytes before linker padding, calculated | about548 bytes | unavailable |
+| Complete adapter static declarations, including runtime/mailbox/stats |560 bytes before linker padding, calculated | about 548 bytes | unavailable |
 | Additional target flash, stack, total system RAM with ML | unmeasured | no reliable estimate | unavailable |
 
 Host size_t is64-bit. Target estimates assume4-byte float/size_t/unsigned and ordinary
@@ -250,16 +262,42 @@ Reproduced December11 with Ubuntu WSL GCC15.2.0, C11, Make, libm and -O2 -Wall
 | Synthetic nearby evaluation | MAE .016500/RMSE .021508 vs baseline .165000/.166109 | Normalized output units,24 distinct nearby queries |
 | Unfamiliar evaluation | Both MAE .030000/RMSE .049112; prediction always baseline | Conservative fallback, not zero ground-truth error |
 | Correct90 DSP experiment | Corrected/recalled output-energy ratio .0405/.0406 vs baseline | Ideal correlated noise, not room attenuation |
+| Existing PCM/NLMS/EQ/compression/spatial regressions | Rebuilt and passed; synthetic correlated-noise attenuation106.4 dB, tone output SNR111.8 dB, side-tone attenuation15.18 dB at4 kHz | Ideal numerical checks, not physical acoustic performance |
 | Host benchmark | model432/runtime472 bytes; about .085 microseconds inference/.014 update this run | Host timing, not STM32 estimate |
 
 These values come from original tests rerun, not invented time series. Any new
 CSV/figure in the evidence package is labeled December2026 supplemental host
 instrumentation and must not be described as original physical data. [T1][T4][T5][T8]
 
-App44 tests passed; TypeScript and lint passed. A transport rerun exposed an
-intermittent40 ms delayed-publication fixture failure. Prior isolated runs passed;
-the audit cannot label every combined transport run green. A passing file emulator
-still would not establish actual C# serial/STM32 execution. [A4][T9]
+### Supplementary December export
+
+[CSV files, figures, manifest and captions](evidence/nittany-ai-2026-12-11/README.md)
+now accompany this report. The isolated harness reuses the original generator/run
+function and actual production DSP/adapter. It records722 observations across72
+simulated seconds. Training A=[.743407607,.788213611,.5], B=[.337734044,.386341631,.5],
+distance .3296827404. It counts630 foreground prediction applications over the
+whole scenario;160 exported settled-tail rows have MAE/max error0 points. All4000
+tail blocks are asserted, but they repeat values between inference windows.
+Two examples/corrections and sequence4 persist through recall.
+
+A separate564-row actual-estimator sweep demonstrates locality, unknown-region
+fallback and replacement of contradictory identical-context feedback. It bypasses
+runtime/feature capture/DSP and uses explicit normalized queries. Neither export
+adds participant data, physical measurements or statistical independence. Source
+hashes, compiler and flags are in experiment.json; the runner is
+[reproduce.py](../scripts/evaluation/reproduce.py), C harness
+[capture_two_contexts.c](../scripts/evaluation/capture_two_contexts.c), and figures
+are produced by [plot.py](../scripts/evaluation/plot.py).
+
+App: 44 tests passed; TypeScript and lint passed. A transport rerun failed in the
+command-file emulator for both 0 ms and 40 ms publication cases: Windows returned
+EPERM while renaming hardware-status.json.tmp over hardware-status.json, after
+the existing replaceFile retry budget. The fixture surfaced an unhandled rejection
+and the test process needed interruption. This identifies an audit-environment
+file-publication failure, not a demonstrated STM32 rejection. Prior isolated runs
+passed; the audit cannot label the complete transport suite green or claim the
+problem is fixed. A passing file emulator still would not establish actual C#
+serial/STM32 execution. [A4][T9][B2:replaceFile]
 
 ## 7. Hardware and DSP architecture
 
@@ -347,7 +385,7 @@ map is a fixture; the C real-DSP tests exercise the actual learner. [B1][B2][D4]
 | v3 manifest |177206 packets; recorded zero missing/CRC/drops/underruns/queue resets; callback256446 cycles | Saved checkpoint observation, not ML timing |
 | v2 validation |1269 packets in5 s retry with no reported transport errors; callback163634 cycles | Short dual-input NLMS operation |
 | Earlier live browser check | Volume40→75, bass+3 dB reflected in telemetry | Physical ordinary controls worked |
-| Prior user conversation | Target appeared to change automatically; rejection reportedly recovered after reset | Anecdotal, without build/context/sequence trace |
+| User reports in conversation and retrospective audit brief | Target appeared to change automatically; rejection reportedly recovered after reset | Anecdotal, without build/context/sequence trace |
 | Full physical learned recall | No paired build hash, two accepted corrections and hands-off recall/counter trace available | A–B–A–B physical learning remains unverified |
 
 These are historical records, not new audit measurements. Successful intervals
@@ -356,8 +394,9 @@ establishes the rejected command or software root cause. No later rejection-fix
 commit exists remotely after700d625. Do not invent one. [H1][H2][G1]
 
 Tracked evidence includes ELF/HEX/BIN/player/source snapshots and schematic PDFs.
-No hardware photographs or authentic app screenshots are tracked; the only PNG
-is a blank splash. The supplied YouTube link is retained, but its contents could
+No standalone hardware-photo or app-screenshot image files were found; the only
+tracked PNG is blank-splash.png. PDFs were not inspected for embedded images.
+The supplied YouTube link is retained, but its contents could
 not be retrieved and are not independently reviewed learning proof. A physical
 evidence package needs dated photos, exact flashed build/flags/hash, command and
 target logs, and the complete hands-off recall sequence. [H2][HW2][V2][V3]
@@ -451,6 +490,9 @@ not flash hardware:
 ```sh
 cc --version
 make -C adaptive-ml -B test evaluate test-dsp benchmark
+python3 scripts/evaluation/reproduce.py
+# Optional figures, on a machine with matplotlib:
+python3 scripts/evaluation/plot.py
 ```
 
 For the app, use Node24.3+ and lockfile dependencies. December audit used Windows
